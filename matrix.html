@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>Matrix Rain</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    html,body {
+      height:100%;
+      margin:0;
+      background:#000; /* 背景黑 */
+      overflow:hidden;
+      font-family: monospace;
+    }
+    canvas { display:block; }
+    /* 可选：右上角提示 */
+    .hint {
+      position:fixed; right:12px; top:12px;
+      color:#9fdc9f; font-size:13px; opacity:.8;
+      font-family:system-ui, monospace;
+      background:rgba(0,0,0,.25); padding:6px 10px; border-radius:6px;
+      pointer-events:none;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div class="hint">调整代码中的参数以改变效果</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+
+  // ---- 参数（你可以在这里修改） ----
+  let fontSize = 18;             // 字体大小（px）
+  let columnsGap = 0;            // 列间额外间隔（px）
+  let speed = 400;                // 基础速度（像素/秒） -> 控制下落速度
+  let fadeAlpha = 0.06;         // 尾迹覆盖透明度（越小尾迹越长）
+  let greenColor = '#7CFC50';   // 字符颜色
+  let useKatakana = true;       // 是否使用日文片假名混合
+  let useRandomColor = false;   // 每一列是否随机浅绿调色
+  // -----------------------------------
+
+  // 字符集（可自行扩充）
+  const alpha = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  const nums = '0123456789';
+  const katakana = 'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン';
+  const symbols = '!@#$%^&*()[]{}<>?/|\\=+-_';
+
+  let charset = alpha + nums + symbols;
+  if (useKatakana) charset += katakana;
+
+  // 高分辨率屏幕处理
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.floor(window.innerWidth * dpr);
+    canvas.height = Math.floor(window.innerHeight * dpr);
+    canvas.style.width = window.innerWidth + 'px';
+    canvas.style.height = window.innerHeight + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); // scale drawing to CSS pixels
+    // 重新计算列
+    cols = Math.floor(window.innerWidth / (fontSize + columnsGap));
+    initColumns();
+  }
+
+  // 列信息：每列保存当前 y 位置与速度与颜色
+  let cols = 0;
+  let drops = []; // 每列的 y（以字符行计）
+  let colSpeeds = [];
+  let colColors = [];
+
+  function initColumns() {
+    drops = new Array(cols).fill(0).map(() => Math.random() * -20); // 随机初始偏移，让雨更自然
+    colSpeeds = new Array(cols).fill(0).map(() => {
+      // 每列速度带随机扰动
+      return speed * (0.6 + Math.random() * 1.2);
+    });
+    colColors = new Array(cols).fill(0).map(() => {
+      if (!useRandomColor) return greenColor;
+      // 生成不同深浅的绿色
+      const g = Math.floor(180 + Math.random() * 75);
+      return `rgb(0,${g},0)`;
+    });
+  }
+
+  // 随机取字符
+  function randChar() {
+    return charset.charAt(Math.floor(Math.random() * charset.length));
+  }
+
+  // 时间控制
+  let last = performance.now();
+
+  function loop(now) {
+    const dt = (now - last) / 1000; // 秒
+    last = now;
+
+    // 用半透明黑色矩形绘制覆盖以产生尾迹效果（透明度可调）
+    ctx.fillStyle = `rgba(0, 0, 0, ${fadeAlpha})`;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.font = `${fontSize}px monospace`;
+    ctx.textBaseline = 'top';
+
+    // 每一列绘制当前字符
+    const colWidth = fontSize + columnsGap;
+    for (let i = 0; i < cols; i++) {
+      // 行坐标以像素为单位
+      drops[i] += (colSpeeds[i] * dt) / fontSize; // 转换成以“字符行”为步进
+
+      // 随机率决定是否在该帧绘制新字符（制造闪烁）
+      if (Math.random() < 0.9) {
+        const x = i * colWidth;
+        const y = Math.floor(drops[i]) * fontSize;
+
+        // 主字符（亮）、其余尾部用较深颜色（由覆盖矩形实现）
+        // 最前端亮度更强
+        ctx.fillStyle = colColors[i];
+        ctx.fillText(randChar(), x, y);
+
+        // 额外绘制“领先字符”更亮一点
+        if (Math.random() < 0.12) {
+          ctx.fillStyle = 'rgba(220,255,220,0.95)';
+          ctx.fillText(randChar(), x, y - fontSize * 0.6);
+        }
+      }
+
+      // 如果列已经落出屏幕底部，以一定概率重置到顶部（避免同步）
+      if (drops[i] * fontSize > window.innerHeight + 100) {
+        if (Math.random() > 0.975) {
+          drops[i] = Math.random() * -20;
+          colSpeeds[i] = speed * (0.6 + Math.random() * 1.2);
+          colColors[i] = useRandomColor ? `rgb(0,${180 + Math.floor(Math.random()*75)},0)` : greenColor;
+        }
+      }
+    }
+
+    requestAnimationFrame(loop);
+  }
+
+  // 启动
+  window.addEventListener('resize', resize);
+  resize();
+  requestAnimationFrame(loop);
+
+  // 暴露一些控制到 window（便于在控制台调参）
+  window.MatrixRain = {
+    setFontSize: v => { fontSize = +v; resize(); },
+    setSpeed: v => { speed = +v; initColumns(); },
+    setFade: v => { fadeAlpha = +v; },
+    setColor: v => { greenColor = v; initColumns(); },
+    toggleKatakana: v => { useKatakana = !!v; charset = alpha + nums + symbols + (useKatakana ? katakana : ''); },
+    toggleRandomColor: v => { useRandomColor = !!v; initColumns(); }
+  };
+})();
+</script>
+</body>
+</html>
